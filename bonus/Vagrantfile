@@ -1,20 +1,19 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+
 Vagrant.configure("2") do |config|
-  config.vm.box = "bento/ubuntu-24.04"
-  config.vm.hostname = "argo-machine"
 
-  # Port Forwarding : Mac <-> VM
-  # Port 8888 : Pour accéder à l'application wil42/playground (ici Nginx)
-  config.vm.network "forwarded_port", guest: 8888, host: 8888, host_ip: "127.0.0.1"
-  # Port 8080 : Pour accéder à l'interface graphique d'Argo CD 
-  config.vm.network "forwarded_port", guest: 8080, host: 8080, host_ip: "127.0.0.1"
-  # Port 8081 : Pour accéder à l'interface graphique de Gitlab
-  config.vm.network "forwarded_port", guest: 8081, host: 8081, host_ip: "127.0.0.1"
+    # Configure the VM (hduflos-bonus)
+    config.vm.define "hduflos-bonus" do |s|
+        s.vm.box = "bento/ubuntu-26.04"
+        s.vm.hostname = "hduflos-bonus"
 
-  config.vm.provider "vmware_desktop" do |v|
-    v.gui = false
-    v.vmx["memsize"] = "6144" # 6 Go de RAM
-    v.vmx["numvcpus"] = "4"   # 4 coeurs
-  end
+        # GitLab est lourd : ~6 Go de RAM pour GitLab + Argo CD + k3s, on garde de la marge
+        s.vm.provider "vmware_fusion" do |vm|
+            vm.memory = "10240"
+            vm.cpus = 4
+        end
 
-  config.vm.provision "shell", path: "script.sh"
+        s.vm.provision "shell", path: "script.sh"
+    end
 end

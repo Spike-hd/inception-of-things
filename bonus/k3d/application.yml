@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: playground
+  namespace: argocd
+spec:
+  project: default
+  source:
+    # Dépôt hébergé sur le GitLab local, joint par son service interne au cluster
+    # (namespace gitlab, service gitlab-webservice-default, port 8181).
+    repoURL: http://gitlab-webservice-default.gitlab.svc:8181/root/hduflos-iot.git
+    targetRevision: main
+    path: .
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

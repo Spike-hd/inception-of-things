@@ -1,0 +1,18 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+
+Vagrant.configure("2") do |config|
+
+    # Configure the VM (hduflos-p3)
+    config.vm.define "hduflos-p3" do |s|
+        s.vm.box = "bento/ubuntu-26.04"
+        s.vm.hostname = "hduflos-p3"
+
+        s.vm.provider "vmware_fusion" do |vm|
+            vm.memory = "1024"
+            vm.cpus = 1
+        end
+
+        s.vm.provision "shell", path: "script.sh"
+    end
+end

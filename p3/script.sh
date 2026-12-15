@@ -1,0 +1,87 @@
+#!/bin/bash
+
+set -e  # Arrête le script si une commande échoue
+
+# Fix DNS pour éviter le crash "no such host" de K3d vers GitHub
+rm -f /etc/resolv.conf
+echo "nameserver 8.8.8.8" > /etc/resolv.conf
+echo "nameserver 1.1.1.1" >> /etc/resolv.conf
+
+echo "--- Mise à jour du système ---"
+export DEBIAN_FRONTEND=noninteractive # meme si on est en -y certaines commandes demandent une confirmation, on force le mode non interactif
+apt-get update -y
+apt-get upgrade -y
+
+echo "--- Installation des dépendances ---"
+apt-get install -y \
+    curl \
+    wget \
+    git \
+    apt-transport-https \
+    ca-certificates \
+    gnupg \
+    lsb-release
+
+echo "--- Installation de Docker ---"
+curl -fsSL https://get.docker.com | sh -
+systemctl enable docker # démarre Docker au démarrage du système
+systemctl start docker # démarre Docker immédiatement (pas besoin de redémarrer la machine)
+usermod -aG docker vagrant  # permet d'utiliser docker sans sudo pour l'utilisateur 'vagrant'
+
+echo "--- Installation de Kubectl, rend kubectl exécutable, le déplace dans le PATH ---"
+curl -sSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable.txt)/bin/linux/arm64/kubectl"
+chmod +x /usr/local/bin/kubectl   
+
+echo "--- Installation de k3d ---"
+curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | bash
+
+echo "--- Installation de ArgoCD CLI---"
+curl -sSL -o /usr/local/bin/argocd https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-arm64
+chmod +x /usr/local/bin/argocd
+
+echo "--- Création du cluster K3d ---"
+# Probleme avec certaines images qui faisaient exit le cloud-controller-manager : https://github.com/k3s-io/k3s/issues/7328,
+# on utilise une image plus récente de k3s pour éviter ce problème
+# loadbalancer sur le port 8085 pour accéder à l'application déployée par ArgoCD
+k3d cluster create cluster-p3 --image rancher/k3s:v1.35.10-k3s1 --port "8085:80@loadbalancer"
+
+echo "--- Configuration du kubeconfig ---"
+k3d kubeconfig merge cluster-p3 --kubeconfig-merge-default --kubeconfig-switch-context
+
+echo "--- Création des namespaces ---"
+kubectl create namespace argocd
+kubectl create namespace dev
+
+echo "--- Installation de Argo CD, attente de la fin de l'installation et récupération du mot de passe ---"
+kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml --server-side --force-conflicts
+kubectl wait --for=condition=available --timeout=300s deployment/argocd-server -n argocd
+echo "Mot de passe admin Argo CD :"
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d
+echo ""
+ 
+cd /vagrant/k3d
+echo "--- Déploiement de l'application ---"
+kubectl apply -f application.yml -n argocd
+
+echo "--- Création des ports de forwarding ---"
+# 1. Attendre qu'Argo CD ait synced
+kubectl wait \
+    --for=jsonpath='{.status.sync.status}'=Synced \
+    application/playground -n argocd --timeout=300s
+
+# On rollout le déploiement pour attendre que le pod soit pret
+kubectl rollout status deployment/deployment -n dev --timeout=300s
+
+# On recupère l'adresse IP de la VM pour le port forwarding
+VM_IP=$(ip -4 -o addr show dev eth0 scope global | awk '{print $4}' | cut -d/ -f1 | head -n1)
+# nohup + redirection : sinon le port-forward meurt quand la session de provisioning Vagrant se ferme.
+# Boucle : il se relance tout seul si le pod argocd-server est remplacé.
+nohup bash -c "while true; do kubectl port-forward --address $VM_IP -n argocd svc/argocd-server 8080:443; sleep 2; done" \
+    > /var/log/port-forward-argocd.log 2>&1 &
+
+echo "=== Installation terminée ! ==="
+echo "Cluster K3d : $(k3d cluster list)"
+echo "Nodes : $(kubectl get nodes)"
+echo "Namespaces : $(kubectl get ns)"
+echo "ArgoCD : https://$VM_IP:8080"
+echo "Application : http://$VM_IP:8085"

@@ -26,7 +26,7 @@ spec:
             port:
               number: 80
   - http:
-      paths: # Pas de host ici, donc c'est la règle par défaut
+      paths:
       - path: /
         pathType: Prefix
         backend:

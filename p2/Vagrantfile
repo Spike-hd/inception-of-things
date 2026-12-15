@@ -1,0 +1,52 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+
+Vagrant.configure("2") do |config|
+
+    # Configure the first VM (hduflosS)
+    config.vm.define "hduflosS" do |s|
+        s.vm.box = "bento/ubuntu-26.04"
+        s.vm.hostname = "hduflosS"
+        s.vm.network "private_network", ip: "192.168.56.110"
+        s.vm.provider "vmware_fusion" do |vm|
+            vm.memory = "1024"
+            vm.cpus = 1
+        end
+
+        s.vm.provision "shell", inline: <<-SHELL
+            set -e
+
+            apt-get update
+            apt-get install -y curl
+
+            curl -sfL https://get.k3s.io | \
+                INSTALL_K3S_EXEC="server --node-ip=192.168.56.110 --bind-address=192.168.56.110" \
+                K3S_TOKEN="K3S_IOT_TOKEN" \
+                sh -
+            # Attendre l'API Kubernetes, au maximum 120 secondes
+            timeout 820 bash -c '
+                until kubectl get --raw=/readyz --request-timeout=5s; do
+                    sleep 2
+                done
+            '
+            # app1
+            kubectl apply -f /vagrant/k3s/app1/ConfigMap.yml
+            kubectl apply -f /vagrant/k3s/app1/Deployment-app1.yml
+            kubectl apply -f /vagrant/k3s/app1/Service.yml  
+            #app2
+            kubectl apply -f /vagrant/k3s/app2/ConfigMap.yml
+            kubectl apply -f /vagrant/k3s/app2/Deployment-app2.yml
+            kubectl apply -f /vagrant/k3s/app2/Service.yml
+            #app3
+            kubectl apply -f /vagrant/k3s/app3/ConfigMap.yml
+            kubectl apply -f /vagrant/k3s/app3/Deployment-app3.yml
+            kubectl apply -f /vagrant/k3s/app3/Service.yml
+            #Ingress
+            kubectl apply -f /vagrant/k3s/Ingress.yml
+
+            kubectl rollout status deployment/app1-deployment --timeout=120s
+            kubectl rollout status deployment/app2-deployment --timeout=120s
+            kubectl rollout status deployment/app3-deployment --timeout=120s
+        SHELL
+    end
+end

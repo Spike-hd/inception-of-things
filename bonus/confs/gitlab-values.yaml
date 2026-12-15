@@ -1,0 +1,84 @@
+# Valeurs Helm du chart officiel GitLab (gitlab/gitlab, chart 10.x = GitLab 19.x)
+# Objectif : une instance GitLab CE minimale, en HTTP, derrière le Traefik déjà fourni par k3d.
+#
+# Depuis le chart 10.0 (GitLab 19), PostgreSQL, Redis et MinIO ne sont plus embarqués dans le chart :
+# on les déploie nous-mêmes dans le namespace gitlab (voir postgresql.yaml et redis.yaml).
+# Le domaine (global.hosts.domain) est passé en --set par script.sh car il dépend de l'IP de la VM.
+
+global:
+  edition: ce                        # Community Edition (pas besoin de la version Enterprise)
+
+  hosts:
+    https: false                     # pas de TLS en local : GitLab sera sur http://gitlab.<domaine>
+
+  # Exposition via le Traefik intégré à k3s/k3d (au lieu d'Envoy Gateway, le défaut du chart 10)
+  ingress:
+    enabled: true
+    provider: traefik
+    class: traefik
+    configureCertmanager: false
+    tls:
+      enabled: false
+  gatewayApi:
+    enabled: false
+    installEnvoy: false
+
+  # PostgreSQL 17 externe au chart (postgresql.yaml)
+  psql:
+    host: postgresql.gitlab.svc
+    port: 5432
+    database: gitlabhq_production
+    username: gitlab
+    password:
+      secret: gitlab-postgresql-password   # créé par script.sh
+      key: password
+
+  # Redis 7.2 externe au chart (redis.yaml), sans mot de passe (lab local)
+  redis:
+    host: redis.gitlab.svc
+    port: 6379
+    auth:
+      enabled: false
+
+  # Pas de stockage objet (S3) : ces fonctionnalités stockent alors en local dans les pods.
+  # Suffisant pour héberger un dépôt git de manifests.
+  appConfig:
+    lfs:
+      enabled: false
+    artifacts:
+      enabled: false
+    uploads:
+      enabled: false
+    packages:
+      enabled: false
+
+  # Composants inutiles pour ce lab
+  kas:
+    enabled: false                   # agent Kubernetes de GitLab (on utilise Argo CD)
+  registry:
+    enabled: false                   # registre d'images Docker
+
+installCertmanager: false            # pas de certificats (HTTP)
+prometheus:
+  install: false
+gitlab-runner:
+  install: false                     # pas de CI/CD
+registry:
+  enabled: false
+
+gitlab:
+  webservice:                        # interface web + API + git en HTTP
+    minReplicas: 1
+    maxReplicas: 1
+    workerProcesses: 1               # réduit la RAM (1 worker Puma au lieu de 2)
+  sidekiq:                           # tâches de fond
+    minReplicas: 1
+    maxReplicas: 1
+    concurrency: 10
+  gitaly:                            # stockage des dépôts git
+    persistence:
+      size: 10Gi
+  gitlab-shell:
+    enabled: false                   # git en SSH : inutile ici, on clone/push en HTTP
+  gitlab-exporter:
+    enabled: false                   # métriques Prometheus
